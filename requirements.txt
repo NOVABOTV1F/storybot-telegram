@@ -1,0 +1,2 @@
+# No pip packages required. Runtime uses Python standard library only.
+# System packages are installed by ./install.sh: ffmpeg, librsvg, espeak-ng, yt-dlp.

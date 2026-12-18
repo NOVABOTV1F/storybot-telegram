@@ -1,0 +1,19 @@
+# Secrets and local config
+bot.env
+.env
+*.env
+!*.env.example
+
+# Runtime data, generated media, and checkpoints
+storybot_data/
+*.mp4
+*.mp3
+*.wav
+*.srt
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
