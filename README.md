@@ -16,9 +16,9 @@ Bot Telegram private untuk membuat cerita berseri menjadi MP4 vertikal 120–180
 - Downloader: `/play <query/URL YouTube>` untuk audio, `/ytmp4 <URL YouTube>` untuk video, `/tt <URL TikTok>` untuk video + audio, `/ytmch <query>` atau `/ytscan <query>` untuk hasil pencarian YouTube.
 - Umum: `/search`, `/ai`, `/artikan`, `/kamus`, `/infocuaca`.
 - Media yang dibalas: `/tad`, `/hd`, `/hdv`; teks: `/brat`, `/bratpjg`.
-- `/help` menampilkan bantuan. `/id` menunjukkan ID pengirim saat bot masih setup-only.
+- `/help` menampilkan bantuan. `/id` menunjukkan ID pengirim saat bot masih setup-only. `/detectkey` mengecek status key sebagai pilihan bernomor; `/detectkey 1` atau `/detectkey 2` memeriksa salah satu. Nilai rahasia tidak pernah ditampilkan.
 
-Semua command selain `/id` memerlukan `OWNER_IDS` dan private chat. Saat `OWNER_IDS` kosong, bot hanya membalas `/id`.
+Semua command selain `/id` memerlukan `OWNER_IDS` dan private chat. Saat `OWNER_IDS` kosong, bot hanya membalas `/id`. Setelah owner ID dicatat di konfigurasi server dan service dimulai ulang, bot mengenali owner itu untuk semua command owner, termasuk `/detectkey`.
 
 ## Pasang di Debian 12 / Ubuntu
 
@@ -44,7 +44,7 @@ Installer memasang Python 3, FFmpeg/ffprobe, `librsvg`, eSpeak-ng, font, `yt-dlp
 sudo ./install.sh
 ```
 
-Installer akan meminta token bot Telegram dan key OpenRouter **langsung di terminal server dengan input tersembunyi**. Jangan taruh rahasia di GitHub, file `.env` repo, screenshot, atau chat. Konfigurasi tersimpan di `/etc/storybot/bot.env` dengan izin `0600`; kode bot di `/opt/storybot`; data/resume di `/var/lib/storybot`.
+Installer akan meminta token bot Telegram dan key OpenRouter **langsung di terminal server dengan input tersembunyi**. Jangan taruh rahasia di GitHub, file `.env` repo, screenshot, atau chat. Konfigurasi tersimpan lokal di `/etc/storybot/bot.env` dengan izin `0600`; kode bot di `/opt/storybot`; data/resume di `/var/lib/storybot`. Perintah `/detectkey` menampilkan hanya status ada/belum diatur dengan tanda bintang, bukan nilai key atau token.
 
 Buat token Telegram lewat `@BotFather`. Buat OpenRouter key di `https://openrouter.ai/keys`. Naskah memakai rute model gratis saja, tapi kuota model gratis dapat berubah/limit; tidak ada fallback berbayar.
 
@@ -110,8 +110,8 @@ Di Ubuntu, nama paket `librsvg2-bin`/`espeak-ng-data` dapat berbeda sesuai versi
 
 ## Privasi dan keamanan
 
-- Jangan commit `bot.env`, API key, token, cookies, `storybot_data`, atau file hasil media. `.gitignore` sudah mencakup data/konfigurasi lokal.
-- Install script menyimpan rahasia lokal di `/etc/storybot/bot.env`; jangan pernah mengunggahnya ke repo.
+- Jangan commit `bot.env`, API key, token, cookies, `storybot_data`, atau file hasil media. `.gitignore` sudah mencakup data/konfigurasi lokal. Jangan simpan key di GitHub walau di-encode/Base64: itu mudah dibalik, dan enkripsi tidak aman jika kunci pembukanya ikut disimpan di repo.
+- Install script menyimpan rahasia lokal di `/etc/storybot/bot.env`; jangan pernah mengunggahnya ke repo. `/detectkey` hanya memeriksa apakah token Telegram dan key OpenRouter tersedia, bukan memvalidasi koneksi/kredit API; key diganti langsung di server, lalu restart service.
 - User bot sistem `storybot` tidak punya shell login; service hanya boleh menulis `/var/lib/storybot`.
 - Bot hanya mengunduh URL publik yang dikenali dan outputnya dibatasi. Unduh hanya konten yang kamu punya hak untuk simpan.
 - Biaya OpenRouter untuk model gratis dipaksa $0 oleh allowlist routing, namun kuota dapat terbatas. VPS, trafik jaringan, dan penyimpanan tetap dapat berbiaya.

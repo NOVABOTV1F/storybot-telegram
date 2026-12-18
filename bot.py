@@ -553,6 +553,28 @@ def owner_ids():
     return {x.strip() for x in cfg("OWNER_IDS").split(",") if x.strip().isdigit()}
 
 
+def detectkey_report(selection=""):
+    """Report whether secrets are configured without revealing any secret bytes."""
+    choices = {
+        "1": ("Telegram Bot Token", "TELEGRAM_BOT_TOKEN"),
+        "2": ("OpenRouter API Key", "OPENROUTER_API_KEY"),
+    }
+    selection = selection.strip()
+    if selection and selection not in choices:
+        return "Pilihan tidak dikenal. Pakai /detectkey, /detectkey 1, atau /detectkey 2."
+    selected = [selection] if selection else list(choices)
+    lines = ["Pemeriksaan konfigurasi rahasia (nilai asli tidak ditampilkan):"]
+    for number in selected:
+        label, env_name = choices[number]
+        status = "tersimpan (********)" if cfg(env_name) else "belum diatur"
+        lines.append(f"{number}. {label}: {status}")
+    if not selection:
+        lines.append("Pilih: /detectkey 1 atau /detectkey 2")
+    lines.append("Ini hanya memeriksa apakah nilai ada, bukan menguji key ke penyedia API.")
+    lines.append("Untuk mengganti key, edit konfigurasi langsung di VPS; jangan kirim key lewat Telegram atau simpan di GitHub.")
+    return "\n".join(lines)
+
+
 def safe_chat_allowed(msg):
     return str((msg.get("from") or {}).get("id", "")) in owner_ids() and (msg.get("chat") or {}).get("type") == "private"
 
@@ -728,11 +750,13 @@ def handle_update(update):
     if command in ("/start","/help"):
         send_text(chat_id,"StoryBot private siap. Teks memakai model gratis OpenRouter dengan fallback dan resume bila terpotong. Video dibuat lokal sebagai ilustrasi storybook 2.5D + gerak kamera, eSpeak Indonesia, subtitle dan musik, tanpa API video berbayar.\n\n"
           "/buatkan durasi=150 episode=1 Tema bajak laut, tokoh Asep dan Budi\n"
-          "/status /batal /resetseri /musikoff\n"
+          "/status /batal /resetseri /musikoff /detectkey\n"
           "Unduh: /play <query/URL YouTube> (audio), /ytmp4 <URL YouTube> (video), /tt <URL TikTok> (video+audio), /ytmch <query> (15 hasil)\n"
           "Tools: /search <query>, /artikan <teks>, /ai <teks>, /kamus <kata>, /infocuaca <kota>\n"
           "Media reply: /tad (ambil audio), /hd, /hdv, /brat <teks>, /bratpjg <teks>\n"
           "Musik latar: kirim audio/file dengan caption /musik. Downloader memerlukan yt-dlp, maksimal hasil 45 MB; hanya konten yang kamu berhak unduh.")
+    elif command=="/detectkey":
+        send_text(chat_id, detectkey_report(args))
     elif command=="/status":
         with JOBS_LOCK: state=JOBS.get(chat_id,{}).get("state","tidak ada job")
         send_text(chat_id,"Status: "+state)
@@ -881,6 +905,19 @@ def self_test():
     except ValueError: pass
     assert srt_timestamp(61.234) == "00:01:01,234"
     assert is_supported_media_url("https://youtu.be/example")
+    saved_env = dict(os.environ)
+    try:
+        os.environ["TELEGRAM_BOT_TOKEN"] = "123456:secret-telegram-token"
+        os.environ["OPENROUTER_API_KEY"] = "sk-or-secret-key"
+        report = detectkey_report()
+        assert "1. Telegram Bot Token: tersimpan (********)" in report
+        assert "2. OpenRouter API Key: tersimpan (********)" in report
+        assert "secret-telegram-token" not in report and "sk-or-secret-key" not in report
+        assert "OPENROUTER_API_KEY" not in detectkey_report("2")
+        os.environ.pop("OPENROUTER_API_KEY")
+        assert "2. OpenRouter API Key: belum diatur" in detectkey_report("2")
+    finally:
+        os.environ.clear(); os.environ.update(saved_env)
     assert is_supported_media_url("https://www.tiktok.com/@x/video/1")
     assert not is_supported_media_url("file:///etc/passwd")
     assert not is_supported_media_url("https://evil.example/video")
