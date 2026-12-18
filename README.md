@@ -5,7 +5,7 @@ Bot Telegram private untuk membuat cerita berseri menjadi MP4 vertikal 120–180
 ## Yang sudah dan belum
 
 - Naskah memakai OpenRouter dengan model gratis saja (`:free` / `openrouter/free`). Fallback tidak memuat model berbayar. Jika keluaran terpotong, jawaban dilanjutkan model gratis lain dan disimpan ke disk agar perintah yang sama bisa dilanjutkan lagi setelah kuota pulih.
-- Video dibuat lokal: ilustrasi vektor storybook 2.5D, gerak kamera FFmpeg, subtitle, eSpeak-ng Indonesia, dan musik opsional. Tidak memakai API video berbayar. Hasilnya bukan animasi AI 3D, bukan lip-sync, dan tokoh berupa ilustrasi generik.
+- Video dibuat lokal: ilustrasi storybook 2.5D dari renderer Python portabel, gerak kamera FFmpeg, dan subtitle. eSpeak-ng memberi narasi offline jika tersedia; pada container tanpa eSpeak, video tetap bisa dibuat sebagai video subtitle-only (bisa ditambah musik yang kamu unggah). Tidak memakai API video berbayar. Hasilnya bukan animasi AI 3D atau lip-sync.
 - Model gratis dan batas pemakaiannya dapat berubah atau penuh. Saat semua model gratis gagal/limit, StoryBot berhenti dan menyimpan progres, tidak pindah ke model berbayar. OpenRouter key dan Telegram token tetap perlu disiapkan pemilik di server.
 - `yt-dlp` dipakai untuk YouTube/TikTok publik. Ketersediaan unduhan dipengaruhi perubahan situs dan hak konten. Bot tidak memakai cookies, tidak login, dan tidak melewati akses privat.
 - Kode ini sudah lolos `py_compile`, self-test lokal termasuk resume/fallback free-only, dan uji render lokal MP4 120 detik. Belum ada tes live dengan token Telegram, API OpenRouter, downloader situs, atau VPS.
@@ -16,9 +16,9 @@ Bot Telegram private untuk membuat cerita berseri menjadi MP4 vertikal 120–180
 - Downloader: `/play <query/URL YouTube>` untuk audio, `/ytmp4 <URL YouTube>` untuk video, `/tt <URL TikTok>` untuk video + audio, `/ytmch <query>` atau `/ytscan <query>` untuk hasil pencarian YouTube.
 - Umum: `/search`, `/ai`, `/artikan`, `/kamus`, `/infocuaca`.
 - Media yang dibalas: `/tad`, `/hd`, `/hdv`; teks: `/brat`, `/bratpjg`.
-- `/help` menampilkan bantuan. `/id` menunjukkan ID pengirim saat bot masih setup-only. `/detectkey` mengecek status key sebagai pilihan bernomor; `/detectkey 1` atau `/detectkey 2` memeriksa salah satu. Nilai rahasia tidak pernah ditampilkan.
+- `/help` menampilkan bantuan. `/id` menunjukkan ID pengirim saat bot masih setup-only.
 
-Semua command selain `/id` memerlukan `OWNER_IDS` dan private chat. Saat `OWNER_IDS` kosong, bot hanya membalas `/id`. Setelah owner ID dicatat di konfigurasi server dan service dimulai ulang, bot mengenali owner itu untuk semua command owner, termasuk `/detectkey`.
+Semua command selain `/id` memerlukan `OWNER_IDS` dan private chat. Saat `OWNER_IDS` kosong, bot hanya membalas `/id`.
 
 ## Pasang di Debian 12 / Ubuntu
 
@@ -38,13 +38,13 @@ Kalau akun server belum disetujui GitHub, tambahkan public key ke akun GitHub ya
 
 ### 2. Jalankan installer
 
-Installer memasang Python 3, FFmpeg/ffprobe, `librsvg`, eSpeak-ng, font, `yt-dlp`, dan Git. Bot tidak memerlukan paket `pip` tambahan.
+Installer untuk VPS root memasang Python 3, FFmpeg/ffprobe, `librsvg`, eSpeak-ng, font, `yt-dlp`, dan Git. Di hosting container tanpa `sudo`, jangan jalankan `install.sh`; lihat petunjuk panel di bawah. Renderer cerita kini bisa berjalan tanpa `librsvg`/eSpeak, tetapi tanpa eSpeak hasilnya tidak memiliki suara narasi.
 
 ```bash
 sudo ./install.sh
 ```
 
-Installer akan meminta token bot Telegram dan key OpenRouter **langsung di terminal server dengan input tersembunyi**. Jangan taruh rahasia di GitHub, file `.env` repo, screenshot, atau chat. Konfigurasi tersimpan lokal di `/etc/storybot/bot.env` dengan izin `0600`; kode bot di `/opt/storybot`; data/resume di `/var/lib/storybot`. Perintah `/detectkey` menampilkan hanya status ada/belum diatur dengan tanda bintang, bukan nilai key atau token.
+Installer akan meminta token bot Telegram dan key OpenRouter **langsung di terminal server dengan input tersembunyi**. Jangan taruh rahasia di GitHub, file `.env` repo, screenshot, atau chat. Konfigurasi tersimpan di `/etc/storybot/bot.env` dengan izin `0600`; kode bot di `/opt/storybot`; data/resume di `/var/lib/storybot`.
 
 Buat token Telegram lewat `@BotFather`. Buat OpenRouter key di `https://openrouter.ai/keys`. Naskah memakai rute model gratis saja, tapi kuota model gratis dapat berubah/limit; tidak ada fallback berbayar.
 
@@ -94,14 +94,31 @@ Script melakukan `git pull --ff-only`, tes file baru, membuat backup source, men
 sudo journalctl -u storybot -f
 ```
 
+
+## Hosting container tanpa sudo (seperti panel game server)
+
+Tidak perlu `sudo` atau `apt` untuk membuat cerita/video jika `python3`, `ffmpeg`, dan `ffprobe` tersedia. Renderer ilustrasi memakai Python standard library; `librsvg` tidak wajib. Tanpa executable `espeak-ng`/`espeak`, episode tetap dirender dengan subtitle tetapi tanpa narasi suara. Jika ingin suara latar, unggah audio sendiri ke bot dengan caption `/musik`.
+
+1. Dari terminal panel, masuk ke clone repo dan cek `python3 --version`, `ffmpeg -version`, `ffprobe -version`.
+2. Di panel, isi **Startup Command** `python3 bot.py` dan **Working Directory** dengan path folder repo (contoh `/home/container/storybot-telegram`). Jika panel tidak punya pilihan working directory, command-nya `cd /home/container/storybot-telegram && python3 bot.py`.
+3. Masukkan variabel di bagian **Environment Variables / Startup Variables** panel, jangan menulis nilainya ke command atau commit file ke GitHub:
+   - `TELEGRAM_BOT_TOKEN` = token dari @BotFather
+   - `OPENROUTER_API_KEY` = key dari openrouter.ai/keys
+   - `OWNER_IDS` = kosong dulu untuk setup `/id`, lalu isi ID Telegram owner setelah restart
+   - `STORYBOT_DATA_DIR` = path folder yang bisa ditulis akun panel, mis. `/home/container/storybot_data`
+4. Start server dari panel. Kirim `/id` ke bot, catat ID, masukkan angka itu pada `OWNER_IDS` di panel, lalu restart.
+5. Cek `/detectkey` untuk status keberadaan token/key, bukan validitasnya. Jalankan `/buatkan durasi=2m ...` untuk uji cerita; output container tanpa TTS adalah subtitle-only.
+
+Pastikan variabel rahasia di panel hanya bisa dilihat/diedit admin. Jangan kirim isi token/key ke chat dan jangan simpan di file repo. Kalau panel tidak mendukung proses Python yang terus berjalan atau environment variables, minta provider mengaktifkan fitur itu. Untuk memperbarui clone publik tanpa root: `git pull --ff-only` dari folder repo melalui terminal panel, lalu restart server dari panel. Jangan gunakan `sudo ./update.sh` di container terbatas.
+
 ## Daftar paket sistem
 
 | Debian/Ubuntu package | Dipakai untuk |
 |---|---|
 | `python3` (3.10+) | Bot, standard library saja |
 | `ffmpeg` | Render MP4, ekstrak audio, upscale |
-| `librsvg2-bin` | Render ilustrasi SVG/stiker |
-| `espeak-ng`, `espeak-ng-data` | Narasi offline Bahasa Indonesia |
+| `librsvg2-bin` | Renderer SVG untuk `/brat`; renderer cerita punya fallback portable tanpa ini |
+| `espeak-ng`, `espeak-ng-data` | Narasi offline Bahasa Indonesia, opsional untuk container |
 | `fonts-dejavu-core` | Font video/stiker |
 | `yt-dlp` | Fitur unduh/cari YouTube/TikTok |
 | `git`, `ca-certificates` | Clone/update repo dan koneksi HTTPS |
@@ -110,8 +127,8 @@ Di Ubuntu, nama paket `librsvg2-bin`/`espeak-ng-data` dapat berbeda sesuai versi
 
 ## Privasi dan keamanan
 
-- Jangan commit `bot.env`, API key, token, cookies, `storybot_data`, atau file hasil media. `.gitignore` sudah mencakup data/konfigurasi lokal. Jangan simpan key di GitHub walau di-encode/Base64: itu mudah dibalik, dan enkripsi tidak aman jika kunci pembukanya ikut disimpan di repo.
-- Install script menyimpan rahasia lokal di `/etc/storybot/bot.env`; jangan pernah mengunggahnya ke repo. `/detectkey` hanya memeriksa apakah token Telegram dan key OpenRouter tersedia, bukan memvalidasi koneksi/kredit API; key diganti langsung di server, lalu restart service.
+- Jangan commit `bot.env`, API key, token, cookies, `storybot_data`, atau file hasil media. `.gitignore` sudah mencakup data/konfigurasi lokal.
+- Install script menyimpan rahasia lokal di `/etc/storybot/bot.env`; jangan pernah mengunggahnya ke repo.
 - User bot sistem `storybot` tidak punya shell login; service hanya boleh menulis `/var/lib/storybot`.
 - Bot hanya mengunduh URL publik yang dikenali dan outputnya dibatasi. Unduh hanya konten yang kamu punya hak untuk simpan.
 - Biaya OpenRouter untuk model gratis dipaksa $0 oleh allowlist routing, namun kuota dapat terbatas. VPS, trafik jaringan, dan penyimpanan tetap dapat berbiaya.

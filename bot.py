@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """StoryBot: Telegram story builder + free-only AI fallback/resume + downloader/utilities.
-One source file; runtime uses FFmpeg, librsvg, espeak-ng, yt-dlp, and OpenRouter free chat models.
+One source file; runtime uses FFmpeg, yt-dlp, and OpenRouter free chat models. PPM art is generated in pure Python; speech is optional.
 """
-import hashlib, html, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import hashlib, html, json, math, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -285,7 +285,7 @@ def synthesize(text, workdir):
     """Offline, no-API-cost Indonesian speech; requires espeak-ng and its id voice data."""
     exe = shutil.which("espeak-ng") or shutil.which("espeak")
     if not exe:
-        raise RuntimeError("TTS gratis offline belum siap: instal espeak-ng")
+        return None
     out = workdir / "voice.wav"
     # Do not log narration text or secrets.
     try:
@@ -340,19 +340,117 @@ def make_scene_art(scene, characters, index, out_svg):
     Path(out_svg).write_text(svg, encoding="utf-8")
 
 
+def _hex_rgb(value):
+    value = value.lstrip("#")
+    return tuple(int(value[i:i+2], 16) for i in (0, 2, 4))
+
+
+def make_scene_ppm(scene, index, out_ppm):
+    """Portable illustrated background using only Python stdlib, no SVG renderer."""
+    w, h = 576, 1024
+    text = (scene.get("visual_prompt", "") + " " + scene.get("narration", "")).lower()
+    if any(word in text for word in ("laut", "kapal", "bajak", "ombak", "pantai", "harta", "pulau")):
+        theme = "sea"; top, bottom = (22,39,70), (240,154,97)
+    elif any(word in text for word in ("hutan", "pohon", "rimba", "daun", "gunung")):
+        theme = "forest"; top, bottom = (38,55,75), (240,166,108)
+    elif any(word in text for word in ("malam", "gelap", "bintang", "bulan")):
+        theme = "night"; top, bottom = (9,14,43), (87,66,116)
+    elif any(word in text for word in ("kota", "rumah", "jalan", "sekolah", "gedung")):
+        theme = "city"; top, bottom = (53,76,112), (231,160,110)
+    else:
+        theme = "story"; top, bottom = (41,76,112), (242,174,119)
+    pixels = bytearray(w*h*3)
+    for y in range(h):
+        t = y/(h-1)
+        color = tuple(int(top[c]*(1-t)+bottom[c]*t) for c in range(3))
+        row = bytes(color)*w
+        start = y*w*3
+        pixels[start:start+w*3] = row
+
+    def dot(x, y, color):
+        if 0 <= x < w and 0 <= y < h:
+            i = (y*w+x)*3; pixels[i:i+3] = bytes(color)
+
+    def rect(x0, y0, x1, y1, color):
+        x0=max(0,int(x0)); x1=min(w,int(x1)); y0=max(0,int(y0)); y1=min(h,int(y1))
+        row=bytes(color)*max(0,x1-x0)
+        for yy in range(y0,y1):
+            i=(yy*w+x0)*3; pixels[i:i+len(row)]=row
+
+    def ellipse(cx, cy, rx, ry, color):
+        rx=max(1,int(rx)); ry=max(1,int(ry))
+        for yy in range(max(0,int(cy-ry)),min(h,int(cy+ry+1))):
+            dy=(yy-cy)/ry
+            span=int(rx*math.sqrt(max(0,1-dy*dy)))
+            rect(cx-span,yy,cx+span+1,yy+1,color)
+
+    def polygon(points, color):
+        ymin=max(0,min(y for _,y in points)); ymax=min(h-1,max(y for _,y in points))
+        for yy in range(ymin,ymax+1):
+            xs=[]
+            for i,(x1,y1) in enumerate(points):
+                x2,y2=points[(i+1)%len(points)]
+                if (y1<=yy<y2) or (y2<=yy<y1):
+                    xs.append(int(x1+(yy-y1)*(x2-x1)/(y2-y1)))
+            xs.sort()
+            for i in range(0,len(xs)-1,2): rect(xs[i],yy,xs[i+1]+1,yy+1,color)
+
+    # Sun/moon and clouds.
+    ellipse(440,190,72,72,(255,213,138) if theme!="night" else (237,228,200))
+    for x,y,rx in ((80,220,58),(320,300,76),(520,220,65)):
+        cloud=(255,241,217)
+        ellipse(x,y,rx,17,cloud); ellipse(x+25,y-10,32,25,cloud)
+    if theme=="sea":
+        polygon([(0,620),(90,580),(180,610),(280,565),(390,615),(490,580),(575,610),(575,1024),(0,1024)],(13,63,88))
+        polygon([(0,700),(110,650),(220,705),(330,670),(450,700),(575,675),(575,1024),(0,1024)],(22,113,138))
+        # Small sailing ship.
+        sx=260+(index*29)%95
+        polygon([(sx-130,620),(sx+130,620),(sx+100,680),(sx-95,680)],(88,57,47))
+        rect(sx-6,470,sx+7,625,(75,52,45))
+        polygon([(sx,482),(sx-85,605),(sx,605)],(243,217,165))
+        polygon([(sx+7,495),(sx+90,600),(sx+7,600)],(201,93,69))
+        if any(word in text for word in ("badai","petir","hujan","gelombang")):
+            for x in (35,120,235,360,500):
+                polygon([(x,350),(x-26,410),(x-18,410),(x-40,465),(x+4,407),(x-5,407)],(255,231,145))
+    elif theme=="forest":
+        polygon([(0,760),(95,620),(190,760),(310,540),(425,760),(515,630),(575,760),(575,1024),(0,1024)],(24,63,58))
+        polygon([(0,850),(120,720),(230,840),(370,690),(500,830),(575,770),(575,1024),(0,1024)],(57,112,78))
+        for x,y in ((100,600),(450,570),(520,690)):
+            polygon([(x,y-130),(x-70,y+40),(x+70,y+40)],(25,74,62))
+    elif theme=="city":
+        for x,yy,bw,bh in ((0,390,95,380),(95,480,95,290),(190,330,100,440),(290,450,95,320),(385,360,90,410),(475,420,101,350)):
+            rect(x,yy,x+bw,1024,(49,62,85))
+            for wy in range(yy+35,760,70):
+                for wx in range(x+18,x+bw-10,34): rect(wx,wy,wx+13,wy+22,(248,208,138))
+        rect(0,800,w,h,(36,45,67))
+    else:
+        polygon([(0,760),(100,650),(200,730),(320,680),(420,730),(520,660),(575,730),(575,1024),(0,1024)],(56,69,103))
+        polygon([(0,850),(120,760),(260,850),(390,760),(520,840),(575,800),(575,1024),(0,1024)],(107,89,114))
+    # Two friendly storybook figures, consistent across episodes.
+    for cx,shirt,skin,hair in ((205,(134,82,62),(231,177,124),(48,36,42)),(390,(63,104,122),(240,194,145),(41,31,38))):
+        ellipse(cx,845,68,110,shirt)
+        ellipse(cx,775,68,76,skin)
+        ellipse(cx,735,69,35,hair)
+        ellipse(cx-23,774,5,7,(34,28,34)); ellipse(cx+23,774,5,7,(34,28,34))
+        rect(cx-40,850,cx+40,862,(230,195,143))
+    Path(out_ppm).write_bytes(f"P6\n{w} {h}\n255\n".encode("ascii") + pixels)
+
+
 def create_illustrated_clip(scene, characters, index, duration, workdir):
-    svg = workdir / f"scene_{index:02d}.svg"
-    png = workdir / f"scene_{index:02d}.png"
+    ppm = workdir / f"scene_{index:02d}.ppm"
     mp4 = workdir / f"scene_{index:02d}.mp4"
-    make_scene_art(scene, characters, index, svg)
     rsvg = shutil.which("rsvg-convert")
     if rsvg:
+        svg = workdir / f"scene_{index:02d}.svg"
+        png = workdir / f"scene_{index:02d}.png"
+        make_scene_art(scene, characters, index, svg)
         run_cmd([rsvg,"-o",str(png),str(svg)], timeout=60)
+        still = png
     else:
-        # FFmpeg has SVG support on some builds; explicit failure gives install hint.
-        raise RuntimeError("Renderer ilustrasi SVG belum ada; instal paket librsvg2-bin")
+        make_scene_ppm(scene, index, ppm)
+        still = ppm
     frames = max(1, int(duration*24))
-    run_cmd(["ffmpeg","-hide_banner","-loglevel","error","-y","-loop","1","-i",str(png),"-vf",
+    run_cmd(["ffmpeg","-hide_banner","-loglevel","error","-y","-loop","1","-i",str(still),"-vf",
              f"zoompan=z='min(zoom+0.0005,1.08)':d={frames}:s=576x1024:fps=24,format=yuv420p","-t",f"{duration:.3f}",
              "-an","-c:v","libx264","-preset","veryfast","-crf","24","-movflags","+faststart",str(mp4)], timeout=300)
     return mp4
@@ -405,20 +503,36 @@ def render_final(clips, voice, output, srt, seconds, music=None, workdir=None):
     concat.write_text("".join("file '" + str(p).replace("'", "'\\''") + "'\n" for p in clips), encoding="utf-8")
     joined = workdir / "joined.mp4"
     run_cmd(["ffmpeg","-hide_banner","-loglevel","error","-y","-f","concat","-safe","0","-i",str(concat),"-c","copy",str(joined)])
-    audio_secs = media_duration(voice)
-    atempo = audio_secs / seconds
-    if not (0.5 <= atempo <= 2.0):
-        raise RuntimeError("panjang suara AI terlalu jauh dari durasi video; coba buat ulang atau ganti durasi")
+    voice_ok = bool(voice and Path(voice).exists())
+    music_ok = bool(music and Path(music).exists())
+    atempo = 1.0
+    if voice_ok:
+        audio_secs = media_duration(voice)
+        atempo = audio_secs / seconds
+        if not (0.5 <= atempo <= 2.0):
+            raise RuntimeError("panjang suara AI terlalu jauh dari durasi video; coba buat ulang atau ganti durasi")
     subtitle_filter = "subtitles='" + str(srt).replace("\\","\\\\").replace(":","\\:").replace("'","\\'") + "':force_style='FontName=DejaVu Sans,FontSize=20,Outline=2,Shadow=1,Alignment=2,MarginV=76'"
-    common = ["ffmpeg","-hide_banner","-loglevel","error","-y","-i",str(joined),"-i",str(voice)]
-    if music and Path(music).exists():
-        common += ["-stream_loop","-1","-i",str(music),"-filter_complex",
-                  f"[1:a]atempo={atempo:.5f},volume=1.0[voice];[2:a]volume=0.13[bg];[voice][bg]amix=inputs=2:duration=longest:dropout_transition=2,apad,atrim=0:{seconds}[a]",
-                  "-map","0:v:0","-map","[a]"]
+    cmd=["ffmpeg","-hide_banner","-loglevel","error","-y","-i",str(joined)]
+    audio_inputs=[]
+    if voice_ok:
+        cmd += ["-i",str(voice)]; audio_inputs.append("voice")
+    if music_ok:
+        cmd += ["-stream_loop","-1","-i",str(music)]; audio_inputs.append("music")
+    if voice_ok and music_ok:
+        graph=(f"[1:a]atempo={atempo:.5f},volume=1.0[v];[2:a]volume=0.13[m];"
+               f"[v][m]amix=inputs=2:duration=longest:dropout_transition=2,apad,atrim=0:{seconds}[a]")
+        cmd += ["-filter_complex",graph,"-map","0:v:0","-map","[a]"]
+    elif voice_ok:
+        cmd += ["-filter_complex",f"[1:a]atempo={atempo:.5f},apad,atrim=0:{seconds}[a]","-map","0:v:0","-map","[a]"]
+    elif music_ok:
+        cmd += ["-filter_complex",f"[1:a]volume=0.13,apad,atrim=0:{seconds}[a]","-map","0:v:0","-map","[a]"]
     else:
-        common += ["-filter_complex",f"[1:a]atempo={atempo:.5f},apad,atrim=0:{seconds}[a]","-map","0:v:0","-map","[a]"]
-    common += ["-vf",subtitle_filter,"-t",str(seconds),"-c:v","libx264","-preset","veryfast","-crf","25","-r","24","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",str(output)]
-    run_cmd(common, timeout=1800)
+        cmd += ["-map","0:v:0","-an"]
+    cmd += ["-vf",subtitle_filter,"-t",str(seconds),"-c:v","libx264","-preset","veryfast","-crf","25","-r","24","-pix_fmt","yuv420p"]
+    if voice_ok or music_ok:
+        cmd += ["-c:a","aac","-b:a","128k"]
+    cmd += ["-movflags","+faststart",str(output)]
+    run_cmd(cmd, timeout=1800)
 
 
 def telegram_api(method, payload=None, files=None, timeout=70):
@@ -519,8 +633,10 @@ def work_job(chat_id, idea, seconds, episode, style, mode="free", music_path=Non
         write_script_and_srt(doc, seconds, work)
         telegram_api("sendMessage", {"chat_id":chat_id,"text":f"Naskah episode {episode} siap. Model gratis: {doc['provider_used']}. Visual dibuat sebagai ilustrasi storybook 2.5D lokal, tanpa API video berbayar."})
         send_document(chat_id, work / "naskah.txt", f"Naskah: {doc['title']} | Episode {episode}")
-        with JOBS_LOCK: JOBS[chat_id]["state"] = "membuat narasi offline"
+        with JOBS_LOCK: JOBS[chat_id]["state"] = "menyiapkan suara/subtitle"
         voice = synthesize(full_text, work)
+        if voice is None:
+            send_text(chat_id, "espeak-ng tidak tersedia, video akan dibuat dengan subtitle saja (tanpa suara narasi). Kirim audio musik dengan caption /musik kalau ingin suara latar.")
         chunk = seconds / len(doc["scenes"])
         clips = []
         with JOBS_LOCK: JOBS[chat_id]["state"] = "membuat ilustrasi dan gerak kamera"
@@ -551,28 +667,6 @@ def work_job(chat_id, idea, seconds, episode, style, mode="free", music_path=Non
 
 def owner_ids():
     return {x.strip() for x in cfg("OWNER_IDS").split(",") if x.strip().isdigit()}
-
-
-def detectkey_report(selection=""):
-    """Report whether secrets are configured without revealing any secret bytes."""
-    choices = {
-        "1": ("Telegram Bot Token", "TELEGRAM_BOT_TOKEN"),
-        "2": ("OpenRouter API Key", "OPENROUTER_API_KEY"),
-    }
-    selection = selection.strip()
-    if selection and selection not in choices:
-        return "Pilihan tidak dikenal. Pakai /detectkey, /detectkey 1, atau /detectkey 2."
-    selected = [selection] if selection else list(choices)
-    lines = ["Pemeriksaan konfigurasi rahasia (nilai asli tidak ditampilkan):"]
-    for number in selected:
-        label, env_name = choices[number]
-        status = "tersimpan (********)" if cfg(env_name) else "belum diatur"
-        lines.append(f"{number}. {label}: {status}")
-    if not selection:
-        lines.append("Pilih: /detectkey 1 atau /detectkey 2")
-    lines.append("Ini hanya memeriksa apakah nilai ada, bukan menguji key ke penyedia API.")
-    lines.append("Untuk mengganti key, edit konfigurasi langsung di VPS; jangan kirim key lewat Telegram atau simpan di GitHub.")
-    return "\n".join(lines)
 
 
 def safe_chat_allowed(msg):
@@ -748,15 +842,13 @@ def handle_update(update):
     command=text.split(maxsplit=1)[0].split("@")[0].lower() if text else ""
     args=text.split(maxsplit=1)[1] if len(text.split(maxsplit=1))>1 else ""
     if command in ("/start","/help"):
-        send_text(chat_id,"StoryBot private siap. Teks memakai model gratis OpenRouter dengan fallback dan resume bila terpotong. Video dibuat lokal sebagai ilustrasi storybook 2.5D + gerak kamera, eSpeak Indonesia, subtitle dan musik, tanpa API video berbayar.\n\n"
+        send_text(chat_id,"StoryBot private siap. Teks memakai model gratis OpenRouter dengan fallback dan resume bila terpotong. Video dibuat lokal sebagai ilustrasi storybook 2.5D + gerak kamera dan subtitle; suara offline opsional (jika eSpeak tersedia), tanpa API video berbayar.\n\n"
           "/buatkan durasi=150 episode=1 Tema bajak laut, tokoh Asep dan Budi\n"
-          "/status /batal /resetseri /musikoff /detectkey\n"
+          "/status /batal /resetseri /musikoff\n"
           "Unduh: /play <query/URL YouTube> (audio), /ytmp4 <URL YouTube> (video), /tt <URL TikTok> (video+audio), /ytmch <query> (15 hasil)\n"
           "Tools: /search <query>, /artikan <teks>, /ai <teks>, /kamus <kata>, /infocuaca <kota>\n"
           "Media reply: /tad (ambil audio), /hd, /hdv, /brat <teks>, /bratpjg <teks>\n"
           "Musik latar: kirim audio/file dengan caption /musik. Downloader memerlukan yt-dlp, maksimal hasil 45 MB; hanya konten yang kamu berhak unduh.")
-    elif command=="/detectkey":
-        send_text(chat_id, detectkey_report(args))
     elif command=="/status":
         with JOBS_LOCK: state=JOBS.get(chat_id,{}).get("state","tidak ada job")
         send_text(chat_id,"Status: "+state)
@@ -905,19 +997,6 @@ def self_test():
     except ValueError: pass
     assert srt_timestamp(61.234) == "00:01:01,234"
     assert is_supported_media_url("https://youtu.be/example")
-    saved_env = dict(os.environ)
-    try:
-        os.environ["TELEGRAM_BOT_TOKEN"] = "123456:secret-telegram-token"
-        os.environ["OPENROUTER_API_KEY"] = "sk-or-secret-key"
-        report = detectkey_report()
-        assert "1. Telegram Bot Token: tersimpan (********)" in report
-        assert "2. OpenRouter API Key: tersimpan (********)" in report
-        assert "secret-telegram-token" not in report and "sk-or-secret-key" not in report
-        assert "OPENROUTER_API_KEY" not in detectkey_report("2")
-        os.environ.pop("OPENROUTER_API_KEY")
-        assert "2. OpenRouter API Key: belum diatur" in detectkey_report("2")
-    finally:
-        os.environ.clear(); os.environ.update(saved_env)
     assert is_supported_media_url("https://www.tiktok.com/@x/video/1")
     assert not is_supported_media_url("file:///etc/passwd")
     assert not is_supported_media_url("https://evil.example/video")
@@ -957,6 +1036,8 @@ def self_test():
         assert (d/"captions.srt").exists() and "Cerita pembuka" in (d/"naskah-baca.txt").read_text()
         make_scene_art(doc["scenes"][0],doc["characters"],1,d/"test.svg")
         assert "<svg" in (d/"test.svg").read_text()
+        make_scene_ppm(doc["scenes"][0],1,d/"test.ppm")
+        assert (d/"test.ppm").read_bytes().startswith(b"P6\n576 1024\n255\n")
         if shutil.which("rsvg-convert"):
             run_cmd([shutil.which("rsvg-convert"),"-o",str(d/"test.png"),str(d/"test.svg")])
             assert (d/"test.png").stat().st_size>1000
@@ -1004,9 +1085,13 @@ def main():
         print("ERROR: set TELEGRAM_BOT_TOKEN in environment or bot.env"); sys.exit(2)
     if not owner_ids():
         print("WARNING: OWNER_IDS is empty; setup-only mode is active (/id works, jobs are blocked).")
-    for exe in ("ffmpeg", "ffprobe", "rsvg-convert", "espeak-ng"):
+    for exe in ("ffmpeg", "ffprobe"):
         if not shutil.which(exe):
-            print("ERROR: missing", exe, "install the StoryBot system packages first"); sys.exit(2)
+            print("ERROR: missing", exe, "; minta provider memasang atau menyediakan paket ini"); sys.exit(2)
+    if not shutil.which("espeak-ng") and not shutil.which("espeak"):
+        print("INFO: eSpeak tidak tersedia; video cerita akan memakai subtitle saja (narasi suara nonaktif).")
+    if not shutil.which("rsvg-convert"):
+        print("INFO: librsvg tidak tersedia; renderer ilustrasi portable Python akan digunakan.")
     print("StoryBot started. Secrets are not printed.")
     offset = int(json_read(DATA / "telegram_offset.json", {}).get("offset", 0))
     while True:
