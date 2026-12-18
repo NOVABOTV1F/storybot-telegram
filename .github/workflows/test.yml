@@ -17,3 +17,5 @@ jobs:
         run: python -m py_compile bot.py
       - name: Built-in self-test
         run: python bot.py --self-test
+      - name: Shell installer syntax
+        run: bash -n install.sh update.sh
